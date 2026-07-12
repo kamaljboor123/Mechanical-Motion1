@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>آلية الأذرع — محاكاة دقيقة</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --parchment: #F3EEDF;
+            --ink: #2A2622;
+            --graphite: #3B3630;
+            --brass: #E3A028;
+            --brass-dim: rgba(227, 160, 40, 0.35);
+            --steel: #C7CBD1;
+            --panel-bg: rgba(28, 25, 22, 0.88);
+            --panel-border: rgba(227, 160, 40, 0.22);
+        }
+        * { box-sizing: border-box; }
+        html, body {
+            margin: 0; padding: 0; overflow: hidden; height: 100%;
+            background: var(--parchment);
+            font-family: 'Space Grotesk', 'Segoe UI', sans-serif;
+        }
+        canvas { display: block; }
+
+        /* ---------- إطار زوايا على طراز أدوات القياس الدقيقة ---------- */
+        .corner {
+            position: fixed; width: 28px; height: 28px; z-index: 15; pointer-events: none;
+            border-color: var(--brass-dim); opacity: 0.85;
+        }
+        .corner.tl { top: 14px; left: 14px; border-top: 2px solid; border-left: 2px solid; }
+        .corner.tr { top: 14px; right: 14px; border-top: 2px solid; border-right: 2px solid; }
+        .corner.bl { bottom: 14px; left: 14px; border-bottom: 2px solid; border-left: 2px solid; }
+        .corner.br { bottom: 14px; right: 14px; border-bottom: 2px solid; border-right: 2px solid; }
+
+        /* ---------- عنوان تقني علوي ---------- */
+        #eyebrow {
+            position: fixed; top: 24px; left: 50%; transform: translateX(-50%);
+            z-index: 15; pointer-events: none; text-align: center;
+            color: var(--ink); opacity: 0.55;
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase;
+        }
+        #eyebrow span { display: block; font-size: 9px; margin-top: 3px; opacity: 0.8; }
+
+        /* ---------- اللوحة ---------- */
+        #panel {
+            position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 20;
+            background: var(--panel-bg);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            color: #F3EEDF;
+            padding: 16px 20px 14px;
+            border-radius: 16px;
+            box-shadow: 0 14px 40px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.06);
+            border: 1px solid var(--panel-border);
+            width: 90vw; max-width: 460px;
+        }
+        .panel-head {
+            display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+        }
+        #dialWrap { flex: 0 0 auto; width: 44px; height: 44px; }
+        .panel-title {
+            font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+            color: var(--brass); opacity: 0.9; font-weight: 600;
+        }
+        .panel-sub {
+            font-family: 'IBM Plex Mono', monospace; font-size: 10.5px;
+            color: rgba(243,238,223,0.55); margin-top: 2px;
+        }
+
+        .slider-container { display: flex; align-items: center; gap: 12px; margin: 10px 0 6px; }
+        .slider-container input[type=range] {
+            flex: 1; height: 3px; -webkit-appearance: none; appearance: none;
+            background: linear-gradient(to right, var(--brass) 0%, var(--brass) var(--fill, 50%), rgba(255,255,255,0.18) var(--fill, 50%));
+            border-radius: 3px; outline: none;
+        }
+        .slider-container input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 18px; height: 18px;
+            background: var(--brass);
+            border: 3px solid #1c1916;
+            border-radius: 50%; cursor: pointer;
+            box-shadow: 0 0 0 1px rgba(227,160,40,0.5), 0 2px 6px rgba(0,0,0,0.5);
+        }
+        .slider-container input[type=range]::-moz-range-thumb {
+            width: 18px; height: 18px; background: var(--brass);
+            border: 3px solid #1c1916; border-radius: 50%; cursor: pointer;
+        }
+
+        .coord-display {
+            font-family: 'IBM Plex Mono', monospace;
+            background: rgba(0,0,0,0.35);
+            border: 1px solid rgba(255,255,255,0.06);
+            padding: 6px 10px; border-radius: 8px; font-size: 12.5px;
+            letter-spacing: 0.02em; color: rgba(243,238,223,0.9);
+        }
+
+        .btn-row { display: flex; justify-content: center; margin-top: 12px; gap: 8px; }
+        .btn {
+            padding: 9px 18px; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px;
+            color: #F3EEDF; font-weight: 600; font-size: 12.5px;
+            font-family: 'Space Grotesk', sans-serif; letter-spacing: 0.02em;
+            background: rgba(255,255,255,0.06); cursor: pointer;
+            transition: background 0.15s ease, transform 0.1s ease;
+        }
+        .btn:hover { background: rgba(255,255,255,0.12); }
+        .btn:active { transform: scale(0.97); }
+
+        .speed-row { gap: 10px; }
+        .mini-label {
+            font-family: 'IBM Plex Mono', monospace; font-size: 10px;
+            color: rgba(243,238,223,0.6); white-space: nowrap; letter-spacing: 0.04em;
+        }
+        .mini-value {
+            font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+            color: var(--brass); min-width: 34px; text-align: right;
+        }
+
+        .info-text {
+            font-family: 'IBM Plex Mono', monospace; font-size: 10px;
+            color: rgba(227,160,40,0.75); text-align: center; letter-spacing: 0.06em;
+            margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08);
+        }
+    </style>
+</head>
+<body>
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+
+    <div id="eyebrow">آلية الذراع الدوارة — محاكاة حية<span>SWASHPLATE LINKAGE · R 0.785 · Y 0.12</span></div>
+
+    <div id="panel">
+        <div class="panel-head">
+            <svg id="dialWrap" viewBox="0 0 60 60">
+                <circle cx="30" cy="30" r="27" fill="rgba(0,0,0,0.3)" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+                <g stroke="rgba(243,238,223,0.35)" stroke-width="1">
+                    <line x1="30" y1="5" x2="30" y2="10"/>
+                    <line x1="30" y1="50" x2="30" y2="55"/>
+                    <line x1="5" y1="30" x2="10" y2="30"/>
+                    <line x1="50" y1="30" x2="55" y2="30"/>
+                </g>
+                <g id="dialNeedle" transform="rotate(315 30 30)">
+                    <line x1="30" y1="30" x2="30" y2="10" stroke="#E3A028" stroke-width="2.5" stroke-linecap="round"/>
+                    <circle cx="30" cy="30" r="3.5" fill="#E3A028"/>
+                </g>
+            </svg>
+            <div>
+                <div class="panel-title">زاوية النقطة الدوارة</div>
+                <div class="panel-sub" id="angleValue">315.0°</div>
+            </div>
+        </div>
+
+        <div class="slider-container">
+            <input type="range" id="angleSlider" min="0" max="360" value="315" step="0.5">
+        </div>
+        <div class="coord-display" id="coordDisplay">النقطة: ( 0.555, 0.120, -0.555 )</div>
+
+        <div class="slider-container speed-row">
+            <span class="mini-label">سرعة التلقائي</span>
+            <input type="range" id="speedSlider" min="0.2" max="3" step="0.1" value="0.9">
+            <span class="mini-value" id="speedValue">0.9°</span>
+        </div>
+
+        <div class="btn-row">
+            <button class="btn" id="autoBtn">▶ تشغيل تلقائي</button>
+            <button class="btn" id="resetCameraBtn">⤾ إعادة ضبط الكاميرا</button>
+        </div>
+        <div class="info-text">⚫ اسحب الغطاء الكهرماني مباشرة لتدويره يدوياً</div>
+    </div>
+
+    <script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        // ---------- الإعدادات الأساسية ----------
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xF3EEDF);
+        scene.fog = new THREE.Fog(0xF3EEDF, 6, 16);
+
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(3.5, 3.5, 6);
+        camera.lookAt(0, -0.25, 0);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.domElement.style.touchAction = 'none'; // يمنع تعارض تمرير الصفحة مع لمس المشهد
+        document.body.appendChild(renderer.domElement);
+        
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.target.set(0, -0.25, 0);
+        controls.minDistance = 2.2;
+        controls.maxDistance = 13;
+        controls.zoomSpeed = 1.15; // تصغير/تكبير أوضح استجابةً باللمس (Pinch)
+        controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+        controls.update();
+
+        // موضع الكاميرا الافتراضي، يُستخدم لاحقاً في زر "إعادة الضبط"
+        const defaultCameraPos = camera.position.clone();
+        const defaultCameraTarget = controls.target.clone();
+        
+        scene.add(new THREE.AmbientLight(0xfff4e0, 0.55));
+        const l1 = new THREE.DirectionalLight(0xfff7ea, 1.05); l1.position.set(5, 10, 5); scene.add(l1);
+        const l2 = new THREE.DirectionalLight(0xcfe0ff, 0.45); l2.position.set(-5, 3, -5); scene.add(l2);
+        const l3 = new THREE.DirectionalLight(0xffe3b0, 0.35); l3.position.set(0, 2, 5); scene.add(l3);
+        const l4 = new THREE.PointLight(0xE3A028, 0.5, 8); l4.position.set(0, 1.4, 0); scene.add(l4);
+
+        const mainGroup = new THREE.Group();
+        const baseGroup = new THREE.Group();
+        const tubeGroup = new THREE.Group();
+        const armGroup = new THREE.Group();
+        
+        scene.add(mainGroup);
+        scene.add(baseGroup);
+        scene.add(tubeGroup);
+        scene.add(armGroup);
+
+        // ---------- أرضية شبكية خفيفة (زخرفة ثابتة، لا تتحرك ولا تؤثر على الآلية) ----------
+        const gridHelper = new THREE.GridHelper(14, 28, 0xC9A25A, 0xDCD3B8);
+        gridHelper.position.y = -0.85;
+        gridHelper.material.transparent = true;
+        gridHelper.material.opacity = 0.25;
+        scene.add(gridHelper);
+
+        // ---------- المعاملات الهندسية ----------
+        const R = 1.5, ng = 8, gw = 0.16, gr = gw / 2, dt = 0.06, cc = 0.15, as = (2 * Math.PI) / ng;
+        const uc = 0x3B3630; // غرافيت دافئ للقرص المُشغَّل آلياً
+        const holeRadius = 0.25;
+        const tubeLength = 0.75;
+        const tubeRadius = 0.04;
+        const maxS = 1.35; // أقصى إزاحة للأنبوب
+
+        // بيانات الأنابيب: ألوان جوهرية دقيقة، زاوية المجرى كما هي
+        const tubeData = [
+            { color: 0xE13A56, angle: 0,           name: 'أحمر' },
+            { color: 0x2E7DFF, angle: Math.PI/4,   name: 'أزرق' },
+            { color: 0xFFB627, angle: Math.PI/2,   name: 'أصفر' },
+            { color: 0x7B5CFF, angle: 3*Math.PI/4, name: 'بنفسجي' }
+        ];
+
+        // نقطة الالتقاء: تدور على دائرة نصف قطرها 0.785 وارتفاع 0.12
+        const pivotRadius = 0.785;
+        const pivotY = 0.12;
+        const startAngle = 315 * Math.PI/180; // الزاوية الابتدائية (تعطي المواقع الأولية)
+
+        // ---------- المواقع الأولية للأنابيب (للعرض المرجعي فقط) ----------
+        const initialTubePositions = [
+            new THREE.Vector3(1.1100, -0.0501, 0.0000),
+            new THREE.Vector3(0.0000, -0.1067, 0.0000),
+            new THREE.Vector3(0.0000, -0.0501, -1.1100),
+            new THREE.Vector3(0.9546, -0.0415, -0.9546)
+        ];
+        const initialDisplacements = [1.11, 0.0, -1.11, -1.35];
+
+        const initialPivotPos = new THREE.Vector3(
+            pivotRadius * Math.cos(startAngle),
+            pivotY,
+            pivotRadius * Math.sin(startAngle)
+        );
+
+        // حفظ آخر إزاحة صحيحة لكل أنبوب (تُستخدم فقط للعرض/النسخ الآن)
+        let lastDisplacements = [...initialDisplacements];
+
+        // ---------- ارتفاع سطح القرص العام (مسطّح الآن، دون الميلان نحو المركز) ----------
+        // كان سطح القرص سابقاً يميل تدريجياً نحو المركز عبر gc(r) = -cc*(1-r/R)^2
+        // (تقعّر عام على شكل صحن). أصبح السطح مستوياً تماماً عند FLAT_Y، بينما
+        // يبقى المقطع العرضي المحلي لكل أخدود (الانخفاض الصغير عبر عرض القناة
+        // فقط) كما هو دون أي تغيير — فالأخاديد نفسها لم تُمس.
+        const FLAT_Y = 0; // مستوى الحافة السابق (r=R) أصبح الآن مستوى السطح بأكمله
+        function surfaceY(_r) { return FLAT_Y; }
+        function getTubeY(_d) {
+            // بما أن السطح مسطّح الآن، ارتفاع الأنبوب ثابت بصرف النظر عن إزاحته
+            return FLAT_Y - gr + tubeRadius;
+        }
+
+        // ---------- إنشاء القرص والأخاديد ----------
+        function createUnifiedMesh() {
+            const rs = 100, sps = 6, gp = 10, tps = sps * 2 + gp, tap = ng * tps;
+            const tv = [], ti = [];
+            for (let i = 0; i <= rs; i++) {
+                const r = holeRadius + (i / rs) * (R - holeRadius), sy = surfaceY(r), ha = (r < gr ? as/2 : Math.min(Math.asin(Math.min(1, gr / r)), as/2 - 0.002));
+                for (let k = 0; k < ng; k++) {
+                    const ca = k * as, pca = ((k - 1 + ng) % ng) * as;
+                    let sa = pca + ha, ea = ca - ha;
+                    if (ea < sa) ea += 2 * Math.PI;
+                    for (let j = 0; j < sps; j++) {
+                        const f = j / (sps - 1);
+                        let a = sa + f * (ea - sa);
+                        if (a > 2 * Math.PI) a -= 2 * Math.PI;
+                        if (a < 0) a += 2 * Math.PI;
+                        tv.push(r * Math.cos(a), sy, r * Math.sin(a));
+                    }
+                    const cx = r * Math.cos(ca), cz = r * Math.sin(ca), px = -Math.sin(ca), pz = Math.cos(ca);
+                    for (let j = 0; j < gp; j++) {
+                        const s = j / (gp - 1), lx = (s - 0.5) * gw;
+                        let ad = Math.abs(lx), y = sy;
+                        if (ad < gr) y = sy - gr * Math.sqrt(1 - Math.pow(ad / gr, 2));
+                        tv.push(cx + lx * px, y, cz + lx * pz);
+                    }
+                    sa = ca + ha;
+                    ea = ((k + 1) % ng) * as - ha;
+                    if (ea < sa) ea += 2 * Math.PI;
+                    for (let j = 0; j < sps; j++) {
+                        const f = j / (sps - 1);
+                        let a = sa + f * (ea - sa);
+                        if (a > 2 * Math.PI) a -= 2 * Math.PI;
+                        tv.push(r * Math.cos(a), sy, r * Math.sin(a));
+                    }
+                }
+            }
+            const cols = tap;
+            for (let i = 0; i < rs; i++)
+                for (let j = 0; j < cols; j++) {
+                    const a = i * cols + j, b = a + cols, c = i * cols + (j + 1) % cols, d = b + (j + 1) % cols - j;
+                    ti.push(a, b, c); ti.push(c, b, d);
+                }
+            const vc = tv.length / 3, av = [...tv], ai = [...ti];
+            for (let i = 0; i < vc; i++) av.push(tv[i * 3], tv[i * 3 + 1] - dt, tv[i * 3 + 2]);
+            for (let i = 0; i < ti.length; i += 3) {
+                const a = ti[i] + vc, b = ti[i + 1] + vc, c = ti[i + 2] + vc;
+                ai.push(a, c, b);
+            }
+            for (let j = 0; j < cols; j++) {
+                const nj = (j + 1) % cols, to = rs * cols + j, ton = rs * cols + nj, bo = to + vc, bon = ton + vc;
+                ai.push(to, bo, ton); ai.push(ton, bo, bon);
+                const ti_ = j, tin = nj, bi = ti_ + vc, bin = tin + vc;
+                ai.push(ti_, tin, bi); ai.push(bi, tin, bin);
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(av, 3));
+            geo.setIndex(ai); geo.computeVertexNormals();
+            const mat = new THREE.MeshStandardMaterial({ color: uc, roughness: 0.38, metalness: 0.55, side: THREE.DoubleSide });
+            return new THREE.Mesh(geo, mat);
+        }
+
+        mainGroup.add(createUnifiedMesh());
+        // غطاء الفجوة المركزية بنفس لون القاعدة (بدل ظهور لون الخلفية عبر الفتحة)
+        const holeCap = new THREE.Mesh(
+            new THREE.CircleGeometry(holeRadius, 64),
+            new THREE.MeshStandardMaterial({ color: uc, roughness: 0.38, metalness: 0.55, side: THREE.DoubleSide })
+        );
+        holeCap.rotation.x = -Math.PI / 2;
+        holeCap.position.y = FLAT_Y - dt; // بمستوى قاع الأخاديد ليبدو جزءاً طبيعياً من القرص
+        mainGroup.add(holeCap);
+        mainGroup.add(new THREE.Mesh(new THREE.TorusGeometry(R, 0.022, 16, 128), new THREE.MeshStandardMaterial({ color: 0xE3A028, roughness: 0.3, metalness: 0.7 })).rotateX(Math.PI/2));
+        // ---------- نقش نصي متكرر على الوجه الجانبي للقرص الفضي (القاعدة) ----------
+        const baseTextCanvas = document.createElement('canvas');
+        baseTextCanvas.width = 2048;
+        baseTextCanvas.height = 220;
+        const btCtx = baseTextCanvas.getContext('2d');
+        btCtx.fillStyle = '#B8BCC2'; // نفس لون القاعدة الفضية تماماً
+        btCtx.fillRect(0, 0, baseTextCanvas.width, baseTextCanvas.height);
+        btCtx.fillStyle = '#8A6A1E'; // نقش كهرماني داكن متناسق مع لون التمييز العام
+        btCtx.font = 'bold 84px "Segoe UI", Tahoma, Arial, sans-serif';
+        btCtx.textAlign = 'center';
+        btCtx.textBaseline = 'middle';
+        const repeatedLabel = Array(6).fill('صفحة فكرة وتطبيق ذكي').join('   •   ');
+        btCtx.fillText(repeatedLabel, baseTextCanvas.width / 2, baseTextCanvas.height / 2);
+
+        const baseTextTexture = new THREE.CanvasTexture(baseTextCanvas);
+        baseTextTexture.wrapS = THREE.RepeatWrapping;
+        baseTextTexture.wrapT = THREE.RepeatWrapping;
+        baseTextTexture.repeat.set(1, 1);
+
+        const baseSideMaterial = new THREE.MeshStandardMaterial({
+            color: 0xffffff, roughness: 0.4, metalness: 0.3, map: baseTextTexture
+        });
+        const baseCapMaterial = new THREE.MeshStandardMaterial({
+            color: 0xB8BCC2, roughness: 0.45, metalness: 0.35
+        });
+        baseGroup.add(new THREE.Mesh(
+            new THREE.CylinderGeometry(R, R, 0.4, 64),
+            [baseSideMaterial, baseCapMaterial, baseCapMaterial]
+        ).translateY(-cc - dt - 0.2));
+
+        // ---------- إنشاء الأنابيب ----------
+        const tubeMeshes = [];
+        tubeData.forEach((data, idx) => {
+            const mat = new THREE.MeshStandardMaterial({ color: data.color, roughness: 0.22, metalness: 0.75, emissive: new THREE.Color(data.color).multiplyScalar(0.22) });
+            const tubeGeom = new THREE.CylinderGeometry(tubeRadius, tubeRadius, tubeLength, 12);
+            const tube = new THREE.Mesh(tubeGeom, mat);
+            tube.rotation.z = Math.PI / 2;
+            tube.rotation.y = -data.angle;
+            tube.position.copy(initialTubePositions[idx]);
+            tubeGroup.add(tube);
+
+            const midGeom = new THREE.SphereGeometry(0.07, 16, 16);
+            const midPoint = new THREE.Mesh(midGeom, new THREE.MeshStandardMaterial({ color: 0xF3EEDF, roughness: 0.15, metalness: 0.4, emissive: 0x2a2620 }));
+            midPoint.position.copy(initialTubePositions[idx]);
+            tubeGroup.add(midPoint);
+
+            tubeMeshes.push({ tube, midPoint, angle: data.angle, color: data.color });
+        });
+
+        // ---------- نقطة الالتقاء: غطاء دائري (حلقة مسطّحة) بدل الكرة السوداء ----------
+        const pivotCover = new THREE.Mesh(
+            new THREE.TorusGeometry(0.1, 0.045, 20, 40),
+            new THREE.MeshStandardMaterial({ color: 0x1a1712, roughness: 0.2, metalness: 0.6, emissive: 0x0a0906 })
+        );
+        pivotCover.rotation.x = -Math.PI / 2; // مسطّحة أفقياً كغطاء قرصي، بنفس اتجاه دائرة المسار
+        pivotCover.position.copy(initialPivotPos);
+        scene.add(pivotCover);
+
+        const ringGeom = new THREE.TorusGeometry(0.15, 0.02, 16, 32);
+        const ring = new THREE.Mesh(ringGeom, new THREE.MeshStandardMaterial({ color: 0xE3A028, roughness: 0.25, metalness: 0.7, emissive: 0x3a2608 }));
+        ring.rotation.x = -Math.PI / 2; // إطار كهرماني رفيع محيط بالغطاء، بنفس المستوى الأفقي
+        ring.position.copy(initialPivotPos);
+        scene.add(ring);
+
+        // دائرة المسار
+        const circleGeom = new THREE.RingGeometry(pivotRadius - 0.015, pivotRadius + 0.015, 64);
+        const circle = new THREE.Mesh(circleGeom, new THREE.MeshStandardMaterial({ color: 0xE3A028, side: THREE.DoubleSide, transparent: true, opacity: 0.3 }));
+        circle.rotation.x = -Math.PI / 2;
+        circle.position.y = pivotY;
+        scene.add(circle);
+
+        // ---------- الأذرع (فولاذ مصقول، متمايزة عن ألوان الأنابيب) ----------
+        const armCylinders = [];
+        tubeMeshes.forEach((t, idx) => {
+            const start = initialPivotPos.clone();
+            const end = initialTubePositions[idx].clone();
+            const dir = new THREE.Vector3().subVectors(end, start);
+            const len = dir.length();
+            const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+            
+            const geom = new THREE.CylinderGeometry(0.02, 0.02, len, 8);
+            const mat = new THREE.MeshStandardMaterial({ color: 0xC7CBD1, roughness: 0.2, metalness: 0.85, emissive: 0x1a1a1a });
+            const cyl = new THREE.Mesh(geom, mat);
+            cyl.position.copy(mid);
+            cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+            armGroup.add(cyl);
+            armCylinders.push(cyl);
+        });
+
+        // ---------- دالة حساب الإزاحة (صيغة تحليلية مباشرة وسلسة) ----------
+        // بدلاً من حل معادلة "طول الذراع" عددياً (وهي كانت تسبب قفزات فجائية
+        // بين فروع الحل المختلفة، وتجميد الأنبوب الأزرق تماماً عند d=0 لأن
+        // مجراه يمر بمركز دوران النقطة السوداء فتصبح المسافة ثابتة رياضياً
+        // بصرف النظر عن الزاوية) نستخدم إسقاط النقطة السوداء مباشرة على
+        // محور كل مجرى، مضخّماً بمعامل رافعة ثابت (2 × نصف قطر مسار النقطة).
+        // هذه الصيغة تُعيد بالضبط القيم الابتدائية المعطاة عند 315°
+        // (أحمر 1.11، أزرق 0، أصفر -1.11، بنفسجي -1.35 بعد القص عند الحد
+        // الأقصى للمسار)، وتكون مستمرة وسلسة رياضياً لكل زوايا الدوران.
+        const leverFactor = 2; // معامل الرافعة المستنتج من المعطيات الابتدائية
+        function computeDisplacement(angleRad, tubeAngle) {
+            const raw = leverFactor * pivotRadius * Math.cos(angleRad - tubeAngle);
+            return Math.max(-maxS, Math.min(maxS, raw));
+        }
+
+        // ---------- تحديث الآلية ----------
+        const dialNeedle = document.getElementById('dialNeedle');
+        const slider = document.getElementById('angleSlider');
+
+        function updateMechanism(angleDeg) {
+            const angleRad = THREE.MathUtils.degToRad(angleDeg);
+            const pivotPos = new THREE.Vector3(
+                pivotRadius * Math.cos(angleRad),
+                pivotY,
+                pivotRadius * Math.sin(angleRad)
+            );
+            
+            pivotCover.position.copy(pivotPos);
+            ring.position.copy(pivotPos);
+            document.getElementById('coordDisplay').textContent = 
+                `النقطة: ( ${pivotPos.x.toFixed(3)}, ${pivotY.toFixed(3)}, ${pivotPos.z.toFixed(3)} )`;
+
+            // -- تحديثات عرض تجميلية بحتة (لا تؤثر على حركة عناصر المشهد) --
+            if (dialNeedle) dialNeedle.setAttribute('transform', `rotate(${angleDeg} 30 30)`);
+            if (slider) slider.style.setProperty('--fill', (angleDeg / 360 * 100) + '%');
+
+            tubeMeshes.forEach((t, idx) => {
+                const tubeAngle = t.angle;
+
+                const d = computeDisplacement(angleRad, tubeAngle);
+                lastDisplacements[idx] = d;
+                
+                const finalY = getTubeY(d);
+                const finalPos = new THREE.Vector3(d * Math.cos(tubeAngle), finalY, d * Math.sin(tubeAngle));
+                
+                t.tube.position.copy(finalPos);
+                t.midPoint.position.copy(finalPos);
+                
+                // تحديث الذراع
+                const start = pivotPos;
+                const end = finalPos;
+                const dir = new THREE.Vector3().subVectors(end, start);
+                const len = dir.length();
+                const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+                
+                const cyl = armCylinders[idx];
+                cyl.scale.y = len / cyl.geometry.parameters.height;
+                cyl.position.copy(mid);
+                cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+            });
+        }
+
+        // ---------- التهيئة ----------
+        let currentAngle = 315;
+        updateMechanism(currentAngle);
+        slider.value = currentAngle;
+
+        // نقطة دخول موحّدة لتحديث الزاوية من أي مصدر (السلايدر، التشغيل التلقائي، أو السحب اليدوي)
+        const angleValue = document.getElementById('angleValue');
+        function setAngle(deg) {
+            currentAngle = ((deg % 360) + 360) % 360;
+            slider.value = currentAngle;
+            angleValue.textContent = currentAngle.toFixed(1) + '°';
+            updateMechanism(currentAngle);
+        }
+
+        // ربط السلايدر
+        slider.addEventListener('input', (e) => setAngle(parseFloat(e.target.value)));
+
+        // تشغيل تلقائي (بسرعة قابلة للتعديل)
+        const speedSlider = document.getElementById('speedSlider');
+        const speedValue = document.getElementById('speedValue');
+        let autoSpeed = parseFloat(speedSlider.value);
+        speedSlider.addEventListener('input', (e) => {
+            autoSpeed = parseFloat(e.target.value);
+            speedValue.textContent = autoSpeed.toFixed(1) + '°';
+        });
+
+        let autoMode = false;
+        document.getElementById('autoBtn').addEventListener('click', () => {
+            autoMode = !autoMode;
+            document.getElementById('autoBtn').textContent = autoMode ? '⏸ إيقاف التلقائي' : '▶ تشغيل تلقائي';
+            if (autoMode) animateAuto();
+        });
+
+        function animateAuto() {
+            if (!autoMode) return;
+            setAngle(currentAngle + autoSpeed);
+            requestAnimationFrame(animateAuto);
+        }
+
+        // ---------- تدوير الغطاء بالسحب المباشر (فأرة أو لمس) ----------
+        const canvas = renderer.domElement;
+        const raycaster = new THREE.Raycaster();
+        const pointerNdc = new THREE.Vector2();
+        let isCoverDrag = false, lastDragAngle = null;
+
+        function getPointerAngle(e) {
+            const rect = canvas.getBoundingClientRect();
+            const cx = rect.width / 2, cy = rect.height / 2;
+            const px = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left - cx;
+            const py = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top - cy;
+            return Math.atan2(py, -px);
+        }
+        function isPointerOnCover(e) {
+            const rect = canvas.getBoundingClientRect();
+            const x = ((e.touches ? e.touches[0].clientX : e.clientX) - rect.left) / rect.width * 2 - 1;
+            const y = -((e.touches ? e.touches[0].clientY : e.clientY) - rect.top) / rect.height * 2 + 1;
+            pointerNdc.set(x, y);
+            raycaster.setFromCamera(pointerNdc, camera);
+            return raycaster.intersectObjects([pivotCover, ring], true).length > 0;
+        }
+        canvas.addEventListener('pointerdown', (e) => {
+            if (!isPointerOnCover(e)) return;
+            e.preventDefault();
+            isCoverDrag = true;
+            controls.enabled = false;
+            lastDragAngle = getPointerAngle(e);
+            if (autoMode) { autoMode = false; document.getElementById('autoBtn').textContent = '▶ تشغيل تلقائي'; }
+            canvas.setPointerCapture(e.pointerId);
+            canvas.style.cursor = 'grabbing';
+        });
+        canvas.addEventListener('pointermove', (e) => {
+            if (!isCoverDrag) return;
+            e.preventDefault();
+            const angleNow = getPointerAngle(e);
+            if (lastDragAngle !== null) {
+                let delta = angleNow - lastDragAngle;
+                if (delta > Math.PI) delta -= 2 * Math.PI;
+                if (delta < -Math.PI) delta += 2 * Math.PI;
+                setAngle(currentAngle + THREE.MathUtils.radToDeg(delta));
+            }
+            lastDragAngle = angleNow;
+        });
+        const endCoverDrag = () => {
+            if (!isCoverDrag) return;
+            isCoverDrag = false;
+            controls.enabled = true;
+            lastDragAngle = null;
+            canvas.style.cursor = 'default';
+        };
+        canvas.addEventListener('pointerup', endCoverDrag);
+        canvas.addEventListener('pointerleave', endCoverDrag);
+        canvas.addEventListener('pointercancel', endCoverDrag);
+
+        // إعادة ضبط الكاميرا لموضعها الافتراضي
+        document.getElementById('resetCameraBtn').addEventListener('click', () => {
+            camera.position.copy(defaultCameraPos);
+            controls.target.copy(defaultCameraTarget);
+            controls.update();
+        });
+
+        // حلقة التصيير
+        function animate() {
+            requestAnimationFrame(animate);
+            baseGroup.rotation.y += 0.002;
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
